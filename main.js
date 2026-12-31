@@ -46,6 +46,7 @@ let mainReady = false;
 let launched = false;
 let launchedOk = false;
 let finished = false;
+let keepAlive = false;   // 显示降级页时要留住进程
 let timers = [];
 
 function later(fn, ms) {
@@ -132,7 +133,11 @@ function createMain() {
   });
   main.loadFile('app.html');
   main.webContents.once('did-finish-load', () => { mainReady = true; });
-  main.on('closed', () => { main = null; mainReady = false; });
+  main.on('closed', () => {
+    main = null;
+    mainReady = false;
+    app.exit(0);           // 用户关掉降级页就代表没有后续了，进程一起退
+  });
 }
 
 function showMain(force = false) {
@@ -152,6 +157,10 @@ function finish() {
   // 反过来销毁窗口会触发 window-all-closed（里面调 app.exit），
   // 一旦 exit 先执行，目标程序就永远起不来了。
   const ok = launchTarget();
+
+  // 必须在 destroy 之前定好去留：window-all-closed 可能是同步派发的，
+  // 那时如果还没标记要留住进程，降级页会被立刻一起 exit 掉
+  keepAlive = !ok;
 
   if (splash && !splash.isDestroyed()) splash.destroy();
   splash = null;
@@ -199,5 +208,8 @@ ipcMain.on('splash:handoff', handoff);
 ipcMain.on('splash:done', finish);
 
 app.on('window-all-closed', () => {
+  // 销毁启动窗会触发这个事件，此时降级页可能刚在创建中，
+  // 不拦住的话会把进程直接 exit 掉，用户看到“动画播完就什么都没了”
+  if (keepAlive) return;
   app.exit(0);
 });
