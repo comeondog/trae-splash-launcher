@@ -1,0 +1,20 @@
+{
+  "name": "trae-splash-launcher",
+  "version": "0.1.0",
+  "description": "Animated frameless splash window for Electron: plays a ~3.3s brand animation, launches your target app, then exits.",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron ."
+  },
+  "keywords": [
+    "electron",
+    "splash-screen",
+    "startup-animation",
+    "launcher",
+    "animejs"
+  ],
+  "license": "MIT",
+  "devDependencies": {
+    "electron": "^45.8.3"
+  }
+}

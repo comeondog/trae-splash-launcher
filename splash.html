@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>Splash Launcher</title>
+<style>
+  :root{
+    --bg:#0a0b0d;
+    --ink:#f4f4f1;
+    --dim:#6b7178;
+    --mono:"Cascadia Mono",Consolas,monospace;
+    --sans:"PingFang SC","Microsoft YaHei UI",system-ui,sans-serif;
+  }
+  html,body{height:100%;margin:0;background:var(--bg);overflow:hidden}
+  body{display:grid;place-items:center;font-family:var(--sans);color:var(--ink);-webkit-font-smoothing:antialiased}
+
+  /* 启动窗铺满整个窗口（窗口本身不透明，靠系统圆角） */
+  .panel{
+    position:relative;width:100%;height:100%;overflow:hidden;
+    background:var(--bg);
+    display:grid;place-items:center;
+    -webkit-app-region:drag; /* 无边框窗口也能拖动 */
+  }
+  .panel::before{ /* 极淡的网格，和网页版 demo 保持一致的气质 */
+    content:"";position:absolute;inset:0;pointer-events:none;opacity:.5;
+    background-image:
+      linear-gradient(to right,rgba(255,255,255,.035) 1px,transparent 1px),
+      linear-gradient(to bottom,rgba(255,255,255,.035) 1px,transparent 1px);
+    background-size:48px 48px;
+    -webkit-mask-image:radial-gradient(60% 55% at 50% 50%,#000,transparent);
+  }
+
+  .splash{position:relative;z-index:2;display:flex;flex-direction:column;align-items:center}
+  .lockup{display:flex;align-items:center;gap:20px}
+  .mark-wrap{position:relative;width:120px;height:90px;display:grid;place-items:center}
+
+  .rule{
+    position:absolute;top:50%;left:50%;width:280px;height:1px;margin:-.5px 0 0 -140px;
+    background:linear-gradient(90deg,transparent,rgba(255,255,255,.6),transparent);
+    transform:scaleX(0);transform-origin:center;
+  }
+  .pixels{position:absolute;top:50%;left:50%;width:0;height:0}
+  .px{position:absolute;top:0;width:8px;height:8px;margin:-4px 0 0 -4px;border-radius:1px;background:var(--ink);opacity:0}
+
+  .mark-mask{width:120px;height:90px;overflow:hidden;display:grid;place-items:center}
+  .mark{width:120px;height:90px;color:var(--ink);opacity:0;will-change:transform}
+  /* 两个点各自以自身中心缩放，才像眼皮合上 */
+  .eye{transform-box:fill-box;transform-origin:50% 50%}
+  /* 呼吸：整组极轻微缩放 */
+  .lockup{animation:breathe 3.6s ease-in-out infinite alternate}
+  @keyframes breathe{from{transform:scale(1)}to{transform:scale(1.012)}}
+
+  .word{display:flex;gap:.06em;font-size:54px;font-weight:400;line-height:1}
+  .word span{display:inline-block;opacity:0;will-change:transform,opacity}
+
+  .tag{margin-top:26px;font-family:var(--mono);font-size:11px;letter-spacing:.34em;color:var(--dim);text-transform:uppercase;opacity:0}
+
+  /* 底部进度线：从第一帧就可见，避免刚打开时看着像空窗 */
+  .progress{position:absolute;left:0;bottom:0;height:3px;width:100%;transform:scaleX(0);transform-origin:left;
+    background:linear-gradient(90deg,#7fd6a4,rgba(127,214,164,.35))}
+</style>
+</head>
+<body>
+  <div class="panel">
+    <div class="splash" id="splash">
+      <div class="lockup">
+        <div class="mark-wrap">
+          <div class="rule" id="rule"></div>
+          <div class="pixels" id="pixels">
+            <i class="px" style="left:-50px"></i>
+            <i class="px" style="left:-17px"></i>
+            <i class="px" style="left:17px"></i>
+            <i class="px" style="left:50px"></i>
+          </div>
+          <div class="mark-mask">
+            <svg class="mark" id="mark" viewBox="0 0 32 24" aria-hidden="true">
+              <rect x="1.2" y="1.2" width="29.6" height="21.6" rx="4.2" fill="none" stroke="currentColor" stroke-width="2.4"></rect>
+              <rect class="eye" x="6" y="8.2" width="14" height="2.8" rx="1.4" fill="currentColor"></rect>
+              <rect class="eye" x="6" y="14.2" width="9" height="2.8" rx="1.4" fill="currentColor"></rect>
+            </svg>
+          </div>
+        </div>
+        <div class="word" id="word"></div>
+      </div>
+      <div class="tag" id="tag">double click to launch</div>
+    </div>
+    <div class="progress" id="progress"></div>
+  </div>
+
+<script src="vendor/anime.umd.min.js"></script>
+<script>
+(() => {
+  const { animate, createTimeline, stagger } = anime;
+  const $ = (s) => document.querySelector(s);
+
+  // 应用名从 URL 参数读取（main.js 会用 appName 传入），默认 DEMO
+  const qs = new URLSearchParams(location.search);
+  const appName = (qs.get('name') || 'DEMO').slice(0, 12);
+  const wordEl = $('#word');
+  wordEl.innerHTML = [...appName]
+    .map((c) => `<span>${c === ' ' ? '&nbsp;' : c}</span>`)
+    .join('');
+  // 名字长时自动缩字号，避免撑破容器
+  wordEl.style.fontSize = appName.length > 6 ? `${Math.round(54 * (6 / appName.length) + 12)}px` : '';
+
+  const rule = $('#rule');
+  const pxEls = [...document.querySelectorAll('.px')];
+  const mark = $('#mark');
+  const markWrap = $('.mark-wrap');
+  const letters = [...document.querySelectorAll('.word span')];
+  const tag = $('#tag');
+  const splash = $('#splash');
+  const progress = $('#progress');
+
+  const PX_LEFT = pxEls.map((el) => parseFloat(el.style.left) || 0);
+  const SPREAD = [-56, -19, 19, 56];
+
+  // Electron 里由 preload 注入；用浏览器直接打开时这两个调用自动跳过
+  const api = window.splashAPI || { handoff() {}, done() {} };
+
+  rule.style.transform = 'scaleX(0)';
+  mark.style.transform = 'translateX(-120px)';
+  letters.forEach((el, i) => { el.style.transform = `translate(${SPREAD[i]}px, 16px)`; });
+
+  const tl = createTimeline({ autoplay: true, defaults: { ease: 'outExpo' } });
+
+  // 1) 细线长出
+  tl.add(rule, { scaleX: [0, 1], duration: 760 }, 0);
+
+  // 2) 像素块依次出现
+  tl.add(pxEls, { opacity: [0, 1], translateY: [12, 0], duration: 400, delay: stagger(70) }, 460);
+
+  // 3) 像素块向中心收拢
+  tl.add(pxEls, {
+    translateX: (el, i) => -PX_LEFT[i],
+    opacity: [1, 0],
+    scale: [1, .35],
+    duration: 360,
+    delay: stagger(40),
+  }, 1020);
+
+  // 4) 细线淡去，官方标记从左被擦出
+  tl.add(rule, { opacity: [1, 0], scaleX: [1, 1.7], duration: 560 }, 1060);
+  tl.add(mark, { opacity: [0, 1], duration: 160 }, 1160);
+  tl.add(mark, { translateX: [-120, 0], duration: 800, ease: 'inOutQuad' }, 1160);
+  tl.add(markWrap, { scale: [1, 1.04, 1], duration: 760 }, 1520);
+
+  // 5) 字标归位
+  tl.add(letters, { translateX: 0, translateY: 0, opacity: [0, 1], duration: 740, delay: stagger(70) }, 1540);
+
+  // 6) 副标题 + 进度线走完
+  tl.add(tag, { opacity: [0, 1], translateY: [8, 0], duration: 500 }, 1940);
+  tl.add(progress, { scaleX: [0, 1], duration: 3300, ease: 'linear' }, 0);
+
+  // 7) 交棒：先让主窗口在背后站起来，再淡出自己
+  tl.add(splash, { opacity: [1, 0], scale: .98, duration: 420, ease: 'inQuad' }, 2600);
+  tl.add('.panel', { opacity: [1, 0], duration: 420, ease: 'inQuad' }, 2600);
+
+  // 8) 眨眼：字标刚归位时眨一下（用 CSS transition，见下方注释）
+  const eyes = [...document.querySelectorAll('.eye')];
+  setTimeout(() => {
+    eyes.forEach((e) => {
+      e.style.transition = 'transform 90ms ease-in';
+      e.style.transform = 'scaleY(.06)';
+    });
+    setTimeout(() => {
+      eyes.forEach((e) => {
+        e.style.transition = 'transform 150ms cubic-bezier(.3,1.5,.5,1)';
+        e.style.transform = 'scaleY(1)';
+      });
+    }, 90);
+  }, 2000);
+
+  setTimeout(() => api.handoff(), 2600);
+  setTimeout(() => api.done(), 3120);
+})();
+</script>
+</body>
+</html>

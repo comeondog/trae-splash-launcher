@@ -1,0 +1,5 @@
+{
+  "_说明": "appName 显示在启动窗字标里；targetExe 填要拉起的程序完整路径。留空则显示占位页。",
+  "appName": "DEMO",
+  "targetExe": ""
+}
